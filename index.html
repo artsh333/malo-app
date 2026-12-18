@@ -97,6 +97,7 @@ label.opt input{width:20px;height:20px;accent-color:var(--pink);flex-shrink:0;pa
 @keyframes s{to{transform:rotate(360deg)}}
 a{color:var(--pink)}
 .wrap{flex-wrap:wrap}.star{border:0;background:none;font-size:32px;padding:3px;min-height:44px;flex:1}.heat{display:grid;grid-template-columns:42px repeat(7,1fr);gap:3px;text-align:center;font-size:12px}.heat>*{padding:5px 0;border-radius:5px}.card{overflow-wrap:anywhere}.slot.wait{color:var(--soft);border:1px dashed var(--line2);background:var(--s1)}summary{cursor:pointer}.btn2{white-space:normal}.reportTabs{display:flex;flex-wrap:wrap;gap:6px}
+@media(max-width:420px){.card .between,.card .row{flex-wrap:wrap}.card .between>*{max-width:100%}.tag{white-space:normal}.grid2>*{min-width:0}input,select,textarea,.card,.col,.field,.between{min-width:0}.tabs,.days{max-width:100%}.btn2{overflow-wrap:normal}.stepper{flex-shrink:0}}
 </style>
 </head>
 <body>
@@ -186,7 +187,7 @@ function receiptBlock(b) {
     <label class="btn" style="text-align:center;${up ? 'opacity:.5' : ''}">${up ? 'Загружаем…' : 'Прикрепить чек'}
       <input type="file" accept="image/*" data-receipt="${b.id}" style="display:none" ${up ? 'disabled' : ''}></label></div>`;
 }
-const payLabel = b => b.payment_method === 'transfer' && b.payment_status === 'pending' && b.receipt_at ? 'чек на проверке' : PAY[b.payment_status];
+const payLabel = b => b.payment_status==='pending'&&b.payment_method==='cash'?'оплата в зале':b.payment_method === 'transfer' && b.payment_status === 'pending' && b.receipt_at ? 'чек на проверке' : PAY[b.payment_status];
 
 function toast(msg) {
   S.toast = msg; render();
@@ -241,7 +242,7 @@ async function load() {
     if (!S.form.name) S.form.name = (me.client && me.client.name) || (u && u.first_name) || '';
     if (!S.form.phone) S.form.phone = fmtPhone((me.client && me.client.phone) || '');
     S.occMap = new Map(S.data.occupied.map(o => [o.date + '|' + o.hour, o.kind]));
-  } catch (e) { S.error = e.message; }
+  } catch (e) { S.error = e.message; if(S.data) S.toast='Не удалось обновить данные. Обновите страницу'; }
   render();
 }
 
@@ -463,6 +464,7 @@ function vBook() {
   <div class="col"><div class="sec">Сколько вас</div>
     <div class="between"><div class="stepper"><button data-a="people" data-v="-1" aria-label="Меньше">−</button><b>${b.people}</b><button data-a="people" data-v="1" aria-label="Больше">+</button></div>
     <div class="col" style="gap:2px;align-items:flex-end"><b>${t ? t.price_per_hour + ' ₽/час' : '—'}</b><span class="small">${t ? esc(t.label) : ''}</span></div></div>
+    <details class="card"><summary>Тарифы по размеру группы</summary>${d.tiers.map(x=>`<div class="between" style="margin-top:8px;color:${x===t?'var(--soft)':'var(--muted)'}"><span>${x.min_people===x.max_people?x.min_people:x.min_people+'–'+x.max_people} чел.</span><b>${rub(x.price_per_hour)}/час</b></div>`).join('')}</details>
   </div>
   <div class="col" ${S.moving?'style="display:none"':''}><label class="opt"><input type="checkbox" data-bind="book.repeat" data-rerender="1" ${b.repeat ? 'checked' : ''}>
     <span class="col" style="gap:2px"><b style="font-size:15px">Повторять каждую неделю</b><span class="small">Для регулярных тренировок</span></span></label>
@@ -513,11 +515,11 @@ function vDone() {
   return `<div class="col center" style="margin-top:8vh;align-items:center">
     <span class="logo">MALO</span>
     <div class="h1" style="margin-top:16px">Зал забронирован!</div>
-    <div class="muted">${fmtDay(b.date)}, ${hh(b.start_hour)}–${hh(b.end_hour)}${r.created.length > 1 ? ' · каждую неделю, ' + r.created.length + ' раз' : ''}</div>
+    <div class="muted">${fmtDay(b.date)}, ${hh(b.start_hour)}–${hh(b.end_hour)}${r.created.length > 1 ? ' · всего дат: ' + r.created.length : ''}</div>
   </div>
-  ${r.failed.length ? `<div class="card"><b>Не все недели получилось забронировать</b><span class="muted">Занято: ${r.failed.map(fmtDay).join(', ')}</span></div>` : ''}
+  ${r.failed.length ? `<div class="card"><b>Часть дат недоступна</b><span class="muted">Пропущено: ${r.failed.map(fmtDay).join(', ')}</span></div>` : ''}
   <div class="card"><div class="between"><span class="muted">Предоплата</span><b style="font-size:22px;color:var(--pink)">${rub(b.prepay)}</b></div>
-    ${b.payment_method === 'transfer' && s.transfer_details ? `<span class="small">Переведите по реквизитам:</span><b>${esc(s.transfer_details)}</b>` : '<span class="small">Предоплату можно внести наличными в зале.</span>'}
+    ${b.prepay===0?'':b.payment_method === 'transfer' && s.transfer_details ? `<span class="small">Переведите по реквизитам:</span><b>${esc(s.transfer_details)}</b>` : '<span class="small">Предоплату можно внести наличными в зале.</span>'}
     ${receiptBlock(b)}
   </div>
   ${r.created.slice(1).map(x=>`<div class="card"><b>${when(x)}</b>Предоплата ${rub(x.prepay)}${receiptBlock(x)}</div>`).join('')}
@@ -694,7 +696,7 @@ function vAdminList() {
       <span class="small"><a href="tel:${esc(cl.phone)}" style="color:var(--soft)">${esc(cl.phone)}</a>${cl.username ? ' · @' + esc(cl.username) : ''}</span>
       <span class="small">${b.people} чел. · ${rub(b.total - b.discount)} · предоплата ${rub(b.prepay)} · ${METHOD[b.payment_method]}${b.series_id ? ' · еженедельная' : ''}</span>
       ${b.purpose ? `<span class="small">Цель: ${esc(b.purpose)}</span>` : ''}
-      <div class="row" style="gap:6px">${b.receipt_path ? `<button class="btn2 pink sm" data-a="aReceipt" data-id="${b.id}">Чек</button>` : ''}
+      <div class="row wrap" style="gap:6px">${b.receipt_path ? `<button class="btn2 pink sm" data-a="aReceipt" data-id="${b.id}">Чек</button>` : ''}
       <button class="btn2 sm" data-a="aGoDay" data-date="${b.date}">Открыть день</button>
       <button class="btn2 sm" data-a="cancelBooking" data-id="${b.id}">Отменить</button>
       <button class="btn2 sm" data-a="aBlockClient" data-id="${b.client_id}" data-name="${esc(cl.name)}">Заблокировать</button></div>
@@ -867,7 +869,7 @@ function render() {
     return;
   }
   const V = { home: vHome, book: vBook, checkout: vCheckout, done: vDone, events: vEvents, event: vEvent, reviews: vReviews, admin: vAdmin }[S.screen] || vHome;
-  app.innerHTML = V() + (S.cal ? vCal() : '') + (S.toast ? `<div class="toast">${esc(S.toast)}</div>` : '');
+  app.innerHTML = (S.error?'<button class="btn2 pink" data-a="reloadPage">Данные устарели. Обновить</button>':'')+V() + (S.cal ? vCal() : '') + (S.toast ? `<div class="toast">${esc(S.toast)}</div>` : '');
   const on = app.querySelector('.days .day.on');
   if (on) { const c = on.parentElement; c.scrollLeft = on.offsetLeft - c.clientWidth / 2 + on.clientWidth / 2; }
   if (tg && tg.BackButton) { try { BACK[S.screen] ? tg.BackButton.show() : tg.BackButton.hide(); } catch (e) {} }
@@ -950,9 +952,9 @@ const A = {
   weeks(d) { S.book.weeks = Math.min(12, Math.max(2, S.book.weeks + +d.v)); render(); },
   tq(d) {
     const e = S.data.events.find(x => x.id === S.eventId);
-    S.ticket.qty = Math.min(e ? e.seats_left : 1, Math.max(1, S.ticket.qty + +d.v)); render();
+    S.ticket.orderId=null; S.ticket.qty = Math.min(e ? e.seats_left : 1, Math.max(1, S.ticket.qty + +d.v)); render();
   },
-  toCheckout() { S.acceptedTerms=false; if (S.book.hours.length) go('checkout'); },
+  toCheckout() { S.orderId=crypto.randomUUID(); S.acceptedTerms=false; if (S.book.hours.length) go('checkout'); },
 
   async submitBooking() {
     if(S.acceptedTerms!==true)return toast('Примите условия отмены и переноса');
@@ -965,7 +967,7 @@ const A = {
       try { tg && tg.requestWriteAccess && tg.requestWriteAccess(() => {}); } catch (e) {}
       const hs = S.book.hours;
       S.last = await api('create_booking', {
-        acceptedTerms:true, termsVersion:'v1', cancelHours:S.data.settings.cancel_hours,
+        orderId:S.orderId,amount:calc().total,deposit:calc().prepay,acceptedTerms:true, termsVersion:'v1', cancelHours:S.data.settings.cancel_hours,
         name: f.name.trim(), phone: f.phone.trim(), purpose: f.purpose.trim(), method: f.method,
         date: S.book.date, start: Math.min(...hs), end: Math.max(...hs) + 1, people: S.book.people,
         weeks: S.book.repeat ? S.book.weeks : 1
@@ -995,13 +997,13 @@ const A = {
     try {
       try { tg && tg.requestWriteAccess && tg.requestWriteAccess(() => {}); } catch (e) {}
       await api('buy_ticket', {
-        event_id: e.id, name: f.name.trim(), phone: f.phone.trim(), qty: S.ticket.qty,
+        orderId:(S.ticket.orderId ||= crypto.randomUUID()),unitPrice:e.ticket_price,event_id: e.id, name: f.name.trim(), phone: f.phone.trim(), qty: S.ticket.qty,
         method: e.ticket_price > 0 ? S.ticket.method : 'cash'
       });
       S.busy = false;
       await load();
       go('home');
-      toast('Вы записаны! Детали — в чате с ботом');
+      toast('Вы записаны! Проверьте раздел «Мои билеты»');
     } finally { S.busy = false; render(); }
   },
 
@@ -1010,7 +1012,10 @@ const A = {
   aDay(d) { S.admin.date = d.date; S.admin.day = null; render(); },
   async aBlock(d) { await api('admin_block', { date: S.admin.date, start: +d.h, end: +d.h + 1, reason: 'Закрыто' }); await refreshAdmin(); },
   async aUnblock(d) { await api('admin_unblock', { date: S.admin.date, start: +d.h, end: +d.h + 1 }); await refreshAdmin(); },
-  async setPay(d) { await api('admin_set_payment', { kind: d.kind, id: d.id, status: d.v }); await refreshAdmin(); toast('Сохранено'); },
+  async setPay(d) {
+    if(!await ask('Изменить статус на «'+PAY_SHORT[d.v]+'»?'))return;
+    await api('admin_set_payment', { kind: d.kind, id: d.id, status: d.v }); await refreshAdmin(); toast('Сохранено');
+  },
   async aDayHours() {
     const h = S.admin.dh;
     if (!(h.open >= 0 && h.close <= 24 && h.close > h.open)) return toast('Проверьте часы');
@@ -1039,8 +1044,9 @@ const A = {
     const badDisc = E.discounts.find(d => !Number.isInteger(d.percent) || d.percent < 1 || d.percent > 100);
     if (badDisc) return toast(`Скидка «${badDisc.title}»: процент должен быть от 1 до 100. Чтобы выключить — снимите галочку`);
     if (E.discounts.some(d => !String(d.title || '').trim())) return toast('У каждой скидки должно быть название');
-    if (E.tiers.some(t => !(t.price_per_hour >= 0))) return toast('Проверьте цены');
+    if (E.tiers.some(t => !Number.isInteger(t.price_per_hour)||t.price_per_hour<0||!t.label.trim())) return toast('Проверьте цены');
     const st = E.settings;
+    if (![st.open_hour,st.close_hour,st.cancel_hours,st.reminder_hours,st.payment_wait_hours,st.prepay_percent].every(n=>Number.isInteger(n)&&n>=0))return toast("Укажите целые неотрицательные значения");
     if (!(st.close_hour > st.open_hour && st.open_hour >= 0 && st.close_hour <= 24)) return toast('Проверьте часы работы');
     if (!(st.prepay_percent >= 0 && st.prepay_percent <= 100)) return toast('Предоплата — от 0 до 100%');
     if (!(st.payment_wait_hours >= 1)) return toast('Время ожидания чека — минимум 1 час');
@@ -1050,9 +1056,7 @@ const A = {
     if (noDays) return toast(`Скидка «${noDays.title}»: выберите хотя бы один день`);
     S.busy = true; render();
     try {
-      await api('admin_prices', { tiers: E.tiers });
-      await api('admin_settings', E.settings);
-      await api('admin_discounts', { discounts: E.discounts });
+      await api('admin_tariffs',{tiers:E.tiers,settings:E.settings,discounts:E.discounts});
       await load(); initEdit(); toast('Сохранено');
     } finally { S.busy = false; render(); }
   },
@@ -1139,12 +1143,14 @@ document.addEventListener('click', async e => {
 function onBind(e) {
   const el = e.target;
   if (!el.dataset || !el.dataset.bind) return;
-  if (e.type === 'change' && !['checkbox', 'radio', 'select-one'].includes(el.type)) return;
+  if (e.type === 'change' && !['checkbox', 'radio', 'select-one','date'].includes(el.type)) return;
+  if(el.type==='date'&&e.type==='input'&&el.dataset.rerender)return;
   let v = el.value;
   if (el.type === 'number') v = el.value === '' ? null : Number(el.value);
   if (el.type === 'checkbox') v = el.checked;
   if (el.type === 'radio' && !el.checked) return;
   if (el.dataset.phone) { v = fmtPhone(el.value); el.value = v; }
+  if(S.screen==='event')S.ticket.orderId=null;
   setPath(el.dataset.bind, v);
   if(el.dataset.bind==='acceptedTerms')document.querySelector('[data-a="submitBooking"]').disabled=S.busy||!v;
   if (el.dataset.rerender) render();
@@ -1157,15 +1163,15 @@ document.addEventListener('change', async e => {
   const el = e.target;
   if (!el.dataset || !el.dataset.receipt) return;
   const file = el.files && el.files[0];
-  if (!file) return;
+  if (!file || S.uploading) return;
   S.uploading = el.dataset.receipt; render();
   try {
     const image = await compressImage(file);
-    await api('upload_receipt', { id: S.uploading, image });
+    const receipt=await api('upload_receipt', { id: S.uploading, image });
     S.uploading = null;
     await load();
     if (S.screen === 'done') go('home');
-    toast('Чек отправлен на проверку');
+    toast(receipt.notified===false?'Чек сохранён. Проверьте статус в «Моих бронях»':'Чек отправлен на проверку');
   } catch (err) {
     toast(err.message);
   } finally {
@@ -1216,7 +1222,7 @@ Object.assign(A,{
   S.form.purpose=b.purpose||'';S.form.method=b.payment_method==='cash'?'cash':'transfer';
   S.book={people:b.people,repeat:false,weeks:4,hours:[],date:mskToday()};
   const hours=Array.from({length:b.end_hour-b.start_hour},(_,i)=>b.start_hour+i);
-  for(let i=1;i<=90;i++){const day=addDays(mskToday(),i),info=dayInfo(day);if(!info.closed&&hours.every(h=>h>=info.open&&h<info.close&&!occKind(day,h))){S.book.date=day;S.book.hours=hours;break}}
+  for(let i=1;i<90;i++){const day=addDays(mskToday(),i),info=dayInfo(day);if(!info.closed&&hours.every(h=>h>=info.open&&h<info.close&&!occKind(day,h))){S.book.date=day;S.book.hours=hours;break}}
   go('book');toast(S.book.hours.length?'Ближайшее свободное время. Проверьте дату':'Выберите другое время');
  },
  moveStart(d){S.moving=S.data.me.bookings.find(x=>x.id===d.id);S.book={people:S.moving.people,date:S.moving.date,hours:[],weeks:1,repeat:false};go('book')},
@@ -1246,7 +1252,7 @@ function payCard(b){
 function report(){
  const r=S.report;
  if(!r)return button('reportLoad','Загрузить данные');
- const all=records(), now=mskToday(), dt=S.periodDate||now, p=S.period||'month';
+ const all=records(), now=mskToday(), dt=/^\d{4}-\d{2}-\d{2}$/.test(S.periodDate||'')?S.periodDate:now, p=S.period||'month';
  const from=p==='week'?addDays(dt,-((D(dt).getUTCDay()+6)%7)):p==='month'?dt.slice(0,7)+'-01':dt;
  const end=p==='week'?addDays(from,6):p==='month'?addDays(addDays(from,32).slice(0,7)+'-01',-1):from;
  const rows=all.filter(b=>b.date>=from&&b.date<=end),active=rows.filter(b=>b.status==='active');

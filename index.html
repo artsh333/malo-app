@@ -393,7 +393,7 @@ function vHome() {
 
 function reviewSummary(reviews) {
   const list = Array.isArray(reviews) ? reviews : [];
-  if (!list.length) return 'Пока отзывов нет';
+  if (!list.length) return 'Пока нет опубликованных отзывов';
   const avg = list.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / list.length;
   return `★ ${avg.toFixed(1)} · ${list.length} ${reviewsWord(list.length)}`;
 }
@@ -412,13 +412,13 @@ function vReviews() {
   return `<div class="col" style="min-height:80vh">${header('Отзывы')}${reviewForm()}
     <div class="card center" style="align-items:center;padding:22px">
       <div style="color:var(--pink);font-size:30px;font-weight:800">${list.length ? `★ ${avg.toFixed(1)}` : '♡'}</div>
-      <div class="muted">${list.length ? `${list.length} ${reviewsWord(list.length)} о MALO` : 'Пока отзывов нет'}</div>
+      <div class="muted">${list.length ? `${list.length} ${reviewsWord(list.length)} о MALO` : 'Пока нет опубликованных отзывов'}</div>
     </div>
     ${list.length ? `<div class="col">${list.map(r => `<div class="card">
       <div class="between"><b>${esc(nameOf(r))}</b><span style="color:var(--pink);letter-spacing:2px">${'★'.repeat(Math.max(0, Math.min(5, Number(r.rating) || 0)))}${'☆'.repeat(5 - Math.max(0, Math.min(5, Number(r.rating) || 0)))}</span></div>
       <div class="muted">${esc(textOf(r) || 'Без текста')}</div>
       ${r.created_at ? `<div class="small">${new Date(r.created_at).toLocaleDateString('ru-RU')}</div>` : ''}
-    </div>`).join('')}</div>` : '<div class="card center muted">Опубликованные отзывы появятся здесь.</div>'}
+    </div>`).join('')}</div>` : ''}
   </div>`;
 }
 
@@ -1266,8 +1266,8 @@ Object.assign(A,{
  reportLoad:loadReport,reportView(d){S.reportView=d.id;render()},period(d){S.period=d.id;render()},
  async reportCheck(d){const x=await api('admin_receipt_url',{id:d.id});tg?.openLink?tg.openLink(x.url):window.open(x.url)},
  fullReport:d=>settle(d.id,'paid'),paidReport:d=>settle(d.id,'prepaid'),
- async approve(d){await api('admin_review',{publish:true,id:d.id});await loadReport()},
- async hideReview(d){await api('admin_review',{publish:false,id:d.id});await loadReport()},
+ async approve(d){await api('admin_review',{publish:true,id:d.id});await load();await loadReport()},
+ async hideReview(d){await api('admin_review',{publish:false,id:d.id});await load();await loadReport()},
  async campaign(){const c=S.report.campaign;if(!c.enabled&&!await ask('Включить автоматические сообщения подписавшимся клиентам?'))return;await api('admin_campaign',{body:c.body,enabled:!c.enabled});await loadReport()},
  async exportReport(){
   if(!window.writeExcel)await import('./excel.min.js');

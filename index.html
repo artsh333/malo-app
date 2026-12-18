@@ -96,6 +96,7 @@ label.opt input{width:20px;height:20px;accent-color:var(--pink);flex-shrink:0;pa
 .spin.in{margin:30px auto}
 @keyframes s{to{transform:rotate(360deg)}}
 a{color:var(--pink)}
+.wrap{flex-wrap:wrap}.star{border:0;background:none;font-size:32px;padding:3px;min-height:44px;flex:1}.heat{display:grid;grid-template-columns:42px repeat(7,1fr);gap:3px;text-align:center;font-size:12px}.heat>*{padding:5px 0;border-radius:5px}.card{overflow-wrap:anywhere}.slot.wait{color:var(--soft);border:1px dashed var(--line2);background:var(--s1)}summary{cursor:pointer}.btn2{white-space:normal}.reportTabs{display:flex;flex-wrap:wrap;gap:6px}
 </style>
 </head>
 <body>
@@ -235,6 +236,7 @@ async function load() {
     S.data = await api('bootstrap');
     S.error = null;
     const me = S.data.me;
+    me.bookings=me.bookings.filter(future);
     const u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
     if (!S.form.name) S.form.name = (me.client && me.client.name) || (u && u.first_name) || '';
     if (!S.form.phone) S.form.phone = fmtPhone((me.client && me.client.phone) || '');
@@ -348,7 +350,7 @@ function vHome() {
   }
   const minPrice = Math.min(...d.tiers.map(t => t.price_per_hour));
   const ev = d.events[0];
-  const tickets = me.tickets.filter(t => t.events && t.events.date >= mskToday());
+  const tickets = me.tickets.filter(t => t.events && future(t.events));
   return `
   <div class="between" style="align-items:flex-start">
     <div class="col" style="gap:0">${ICON.crown}<span class="logo">MALO</span>
@@ -366,21 +368,22 @@ function vHome() {
     <span class="col" style="gap:4px"><b style="font-size:22px">Афиша</b><span class="muted">Мастер-классы и вечеринки</span></span>${ICON.arrow}
   </button>
   <button class="hero2 between" data-a="openReviews">
-    <span class="col" style="gap:4px"><b style="font-size:22px">Отзывы</b><span class="muted">${reviewSummary(d.reviews)}</span></span>${ICON.arrow}
+    <span class="col" style="gap:4px"><b style="font-size:22px">${eligible().length?'Оставить отзыв':'Отзывы'}</b><span class="muted">${reviewSummary(d.reviews)}</span></span>${ICON.arrow}
   </button>
+  ${extras()}
   ${ev ? `<div class="col"><div class="sec">Ближайший ивент</div>${evCard(ev)}</div>` : ''}
   ${me.bookings.length ? `<div class="col"><div class="sec">Мои брони</div>${me.bookings.map(b => `
     <div class="card">
       <div class="between"><b style="font-size:16px">${fmtDay(b.date)} · ${hh(b.start_hour)}–${hh(b.end_hour)}</b><span class="tag">${payLabel(b)}</span></div>
       <div class="muted">${b.people} чел. · ${rub(b.total - b.discount)} · предоплата ${rub(b.prepay)}</div>
-      ${receiptBlock(b)}
+      ${receiptBlock(b)}${calendar(b)}${canMove(b)?button("moveStart","Перенести",b.id):""}
       <div class="between" style="border-top:1px solid var(--line);padding-top:10px"><span class="small">${cancelNote(b)}</span>
       <button class="btn2" data-a="cancelBooking" data-id="${b.id}">Отменить</button></div>
     </div>`).join('')}</div>` : ''}
   ${tickets.length ? `<div class="col"><div class="sec">Мои билеты</div>${tickets.map(t => `
     <div class="card"><div class="between"><b>${esc(t.events.title)}</b><span class="tag">${t.qty} шт.</span></div>
     <div class="muted">${fmtDay(t.events.date)}, ${hh(t.events.start_hour)}${t.amount > 0 ? ' · ' + rub(t.amount) : ''}</div>
-    ${t.amount > 0 && t.payment_status === 'pending' && t.payment_method === 'transfer' && s.transfer_details
+    ${calendar(t.events,t.events.title)}${t.amount > 0 && t.payment_status === 'pending' && t.payment_method === 'transfer' && s.transfer_details
       ? `<span class="small" style="color:var(--soft)">Ждём перевод ${rub(t.amount)}: ${esc(s.transfer_details)}</span>`
       : t.amount > 0 ? `<span class="small">${t.payment_status === 'paid' ? 'оплачено ✓' : t.payment_method === 'cash' ? 'оплата в зале' : 'ждём оплату'}</span>` : ''}</div>`).join('')}</div>` : ''}
   <div class="row" style="flex-wrap:wrap;gap:8px">${['до ' + s.hall_capacity + ' человек', 'световое шоу', 'проф. звук', 'зеркала', 'раздевалка'].map(x => `<span class="tag dim">${x}</span>`).join('')}</div>
@@ -406,7 +409,7 @@ function vReviews() {
   const avg = list.length ? list.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / list.length : 0;
   const textOf = r => r.review_text ?? r.text ?? r.comment ?? r.message ?? r.body ?? '';
   const nameOf = r => r.client_name ?? r.author_name ?? r.name ?? r.author ?? r.client ?? 'Гость';
-  return `<div class="col" style="min-height:80vh">${header('Отзывы')}
+  return `<div class="col" style="min-height:80vh">${header('Отзывы')}${reviewForm()}
     <div class="card center" style="align-items:center;padding:22px">
       <div style="color:var(--pink);font-size:30px;font-weight:800">${list.length ? `★ ${avg.toFixed(1)}` : '♡'}</div>
       <div class="muted">${list.length ? `${list.length} ${reviewsWord(list.length)} о MALO` : 'Пока отзывов нет'}</div>
@@ -416,8 +419,6 @@ function vReviews() {
       <div class="muted">${esc(textOf(r) || 'Без текста')}</div>
       ${r.created_at ? `<div class="small">${new Date(r.created_at).toLocaleDateString('ru-RU')}</div>` : ''}
     </div>`).join('')}</div>` : '<div class="card center muted">Опубликованные отзывы появятся здесь.</div>'}
-    <div class="card"><b>Хотите поделиться впечатлением?</b><span class="muted">Оставьте отзыв в чате бота — он появится здесь после проверки.</span>
-      <button class="btn" data-a="openReviewChat">Оставить отзыв</button></div>
   </div>`;
 }
 
@@ -433,7 +434,10 @@ function vBook() {
       const k = occKind(b.date, h), past = isToday && h <= nowH, pct = discPct(h, b.date);
       let cls = 'slot', note = pct ? `−${pct}%` : 'свободно', dis = false;
       if (k === 'event') { cls += ' ev'; note = 'ивент'; dis = true; }
-      else if (k) { cls += ' busy'; note = 'занято'; dis = true; }
+      else if(k&&!past&&d.waitable?.some(x=>x.date===b.date&&x.hour===h)){
+        const w=d.me.waiting.find(x=>x.day===b.date&&x.hr===h);
+        slots+=`<button class="slot wait" data-a="${w?'waitOff':'wait'}" data-id="${w?.id||''}" data-h="${h}"><b>${hh(h)}</b><span>${w?'Снять':'Ждать'}</span></button>`;continue;
+      } else if (k) { cls += ' busy'; note = 'занято'; dis = true; }
       else if (past) { cls += ' busy'; note = 'прошло'; dis = true; }
       else if (b.hours.includes(h)) cls += ' on';
       slots += `<button class="${cls}" ${dis ? 'disabled' : ''} data-a="hour" data-h="${h}"><b>${hh(h)}</b><span>${note}</span></button>`;
@@ -441,28 +445,28 @@ function vBook() {
     slots += '</div>';
   }
   const t = tierFor(b.people), c = calc(), n = b.hours.length;
-  return `${header('Бронь зала')}
+  return `${header(S.moving?'Перенос':'Бронь зала')}${S.moving?'<div class="card">Было: '+when(S.moving)+'<span class="muted">Выберите столько же часов по той же цене. До обоих визитов должно оставаться не менее '+d.settings.cancel_hours+' ч.</span></div>':''}
   <div class="col"><div class="between"><div class="sec">Дата</div><button class="btn2 sm row" style="gap:6px" data-a="openCal" data-t="book">${ICON.cal} Календарь</button></div>
     ${dayStrip(b.date, 90, 'pickDay')}<div class="muted">${fmtDay(b.date)}</div></div>
   <div class="col">
     <div class="sec">Время</div>
     ${timeDisc.length ? `<div class="row" style="flex-wrap:wrap;gap:6px">${timeDisc.map(x => `<span class="tag dim">−${x.percent}% · ${hh(x.start_hour)}–${hh(x.end_hour)}</span>`).join('')}</div>` : ''}
     ${slots}
-    <div class="small">Нажмите на начало и продлите соседними часами</div>
+    <div class="small">Выберите соседние часы. «Ждать» — получить уведомление, если час освободится.</div>
   </div>
   <div class="col"><div class="sec">Сколько вас</div>
     <div class="between"><div class="stepper"><button data-a="people" data-v="-1" aria-label="Меньше">−</button><b>${b.people}</b><button data-a="people" data-v="1" aria-label="Больше">+</button></div>
     <div class="col" style="gap:2px;align-items:flex-end"><b>${t ? t.price_per_hour + ' ₽/час' : '—'}</b><span class="small">${t ? esc(t.label) : ''}</span></div></div>
   </div>
-  <label class="opt"><input type="checkbox" data-bind="book.repeat" data-rerender="1" ${b.repeat ? 'checked' : ''}>
+  <div class="col" ${S.moving?'style="display:none"':''}><label class="opt"><input type="checkbox" data-bind="book.repeat" data-rerender="1" ${b.repeat ? 'checked' : ''}>
     <span class="col" style="gap:2px"><b style="font-size:15px">Повторять каждую неделю</b><span class="small">Для регулярных тренировок</span></span></label>
-  ${b.repeat ? `<div class="between"><span class="muted">Сколько недель</span><div class="stepper"><button data-a="weeks" data-v="-1" aria-label="Меньше">−</button><b>${b.weeks}</b><button data-a="weeks" data-v="1" aria-label="Больше">+</button></div></div>` : ''}
+  </div>${b.repeat ? `<div class="between"><span class="muted">Сколько недель</span><div class="stepper"><button data-a="weeks" data-v="-1" aria-label="Меньше">−</button><b>${b.weeks}</b><button data-a="weeks" data-v="1" aria-label="Больше">+</button></div></div>` : ''}
   <div class="card" style="margin-top:auto">
     ${n ? `<div class="between muted"><span>${hh(Math.min(...b.hours))}–${hh(Math.max(...b.hours) + 1)} · ${n} ${hoursWord(n)} × ${c.price} ₽</span><span>${rub(c.full)}</span></div>
     ${c.disc ? `<div class="between" style="color:var(--soft);font-size:14px"><span>Скидка</span><span>−${rub(c.disc)}</span></div>` : ''}
     <div class="between" style="border-top:1px solid var(--line);padding-top:10px"><b>Предоплата ${d.settings.prepay_percent}%</b><b style="font-size:24px;color:var(--pink)">${rub(c.prepay)}</b></div>
     ${b.repeat ? `<span class="small">Цена за одну неделю, всего ${b.weeks} нед.</span>` : ''}` : '<div class="muted center">Выберите время</div>'}
-    <button class="btn" data-a="toCheckout" ${n ? '' : 'disabled'}>Продолжить</button>
+    <button class="btn" data-a="${S.moving?'moveConfirm':'toCheckout'}" ${n ? '' : 'disabled'}>${S.moving?'Подтвердить перенос':'Продолжить'}</button>
   </div>`;
 }
 
@@ -478,6 +482,7 @@ function vCheckout() {
   <div class="card"><span class="hand" style="font-size:20px;color:var(--soft)">ваша бронь</span>
     <b style="font-size:20px">${fmtDay(b.date)}</b>
     <span class="muted">${hh(Math.min(...b.hours))}–${hh(Math.max(...b.hours) + 1)} · ${b.people} чел. · ${rub(c.total)}${b.repeat ? ' · ' + b.weeks + ' нед.' : ''}</span></div>
+  ${b.repeat&&f.method==='transfer'?'<div class="card">Цена указана за одну дату. На каждую успешную бронь нужен отдельный перевод и чек в течение '+s.payment_wait_hours+' ч.</div>':''}
   ${field('Имя', 'form.name', f.name, 'text', 'autocomplete="name"')}
   ${field('Телефон', 'form.phone', f.phone, 'tel', 'autocomplete="tel" inputmode="tel" data-phone="1" placeholder="+7 900 000 00 00"')}
   ${field('Цель аренды <span style="font-weight:500">(необязательно)</span>', 'form.purpose', f.purpose, 'text', 'placeholder="Репетиция, съёмка, тренировка…"')}
@@ -501,7 +506,8 @@ function vDone() {
     ${b.payment_method === 'transfer' && s.transfer_details ? `<span class="small">Переведите по реквизитам:</span><b>${esc(s.transfer_details)}</b>` : '<span class="small">Предоплату можно внести наличными в зале.</span>'}
     ${receiptBlock(b)}
   </div>
-  <div class="muted center">Все детали мы отправили в чат с ботом</div>
+  ${r.created.slice(1).map(x=>`<div class="card"><b>${when(x)}</b>Предоплата ${rub(x.prepay)}${receiptBlock(x)}</div>`).join('')}
+  <div class="muted center">Все даты и чеки доступны в разделе «Мои брони»</div>
   <button class="btn" data-a="home" style="margin-top:auto">На главную</button>`;
 }
 
@@ -578,9 +584,9 @@ function vCal() {
 // ---------- Админка ----------
 function vAdmin() {
   const tab = S.admin.tab;
-  const body = { day: vAdminDay, list: vAdminList, rec: vAdminRec, events: vAdminEvents, prices: vAdminPrices, broadcast: vAdminBroadcast }[tab]();
+  const body = { report, day: vAdminDay, list: vAdminList, rec: vAdminRec, events: vAdminEvents, prices: vAdminPrices, broadcast: vAdminBroadcast }[tab]();
   return `${header('Админка')}
-  <div class="tabs">${[['day', 'Расписание'], ['list', 'Все брони'], ['rec', 'Постоянные закрытия'], ['events', 'Ивенты'], ['prices', 'Цены и скидки'], ['broadcast', 'Рассылка']].map(([v, l]) =>
+  <div class="reportTabs">${[['day', 'Расписание'], ['report','Отчёты и отзывы'], ['list', 'Все брони'], ['rec', 'Постоянные закрытия'], ['events', 'Ивенты'], ['prices', 'Цены и скидки'], ['broadcast', 'Рассылка']].map(([v, l]) =>
     `<button class="chip ${tab === v ? 'on' : ''}" data-a="aTab" data-v="${v}">${l}</button>`).join('')}</div>${body}`;
 }
 
@@ -842,7 +848,7 @@ function render() {
   const app = document.getElementById('app');
   if (!S.data) {
     app.innerHTML = S.error
-      ? `<div class="col center" style="margin-top:28vh;align-items:center"><span class="logo">MALO</span><div class="muted" style="margin-top:16px">${esc(S.error)}</div><button class="btn" data-a="reload">Повторить</button></div>`
+      ? `<div class="col center" style="margin-top:28vh;align-items:center"><span class="logo">MALO</span><div class="muted" style="margin-top:16px">${esc(S.error)}</div><a class="btn" style="text-decoration:none" href="https://t.me/MALObronirovaniebot">Открыть в Telegram</a><button class="btn" data-a="reload">Повторить</button></div>`
       : '<div class="spin"></div>';
     return;
   }
@@ -853,18 +859,14 @@ function render() {
   if (tg && tg.BackButton) { try { BACK[S.screen] ? tg.BackButton.show() : tg.BackButton.hide(); } catch (e) {} }
   ensureAdmin();
 }
-function go(screen) { S.screen = screen; render(); window.scrollTo(0, 0); }
+function go(screen) { S.toast=null; clearTimeout(toast.t); S.screen = screen; render(); window.scrollTo(0, 0); }
 
 // ---------- Действия ----------
 const A = {
   back() { go(BACK[S.screen] || 'home'); },
   home() { go('home'); },
   openReviews() { go('reviews'); },
-  openReviewChat() {
-    const url = `https://t.me/${CONTACT}`;
-    if (tg && tg.openTelegramLink) tg.openTelegramLink(url);
-    else window.open(url, '_blank', 'noopener');
-  },
+
   reload() { S.error = null; render(); load(); },
   reloadPage() { location.reload(); },
   noop() {},
@@ -923,14 +925,14 @@ const A = {
   },
   aGoDay(d) { S.admin.tab = 'day'; S.admin.date = d.date; S.admin.day = null; render(); window.scrollTo(0, 0); },
   contact() { const url = 'https://t.me/' + CONTACT; tg && tg.openTelegramLink ? tg.openTelegramLink(url) : window.open(url); },
-  openBook() { if (!S.book.date) S.book.date = mskToday(); go('book'); },
+  openBook() { S.moving=null; if (!S.book.date) S.book.date = mskToday(); go('book'); },
   openEvents() { go('events'); },
   openEvent(d) { S.eventId = d.id; S.ticket = { qty: 1, method: 'transfer' }; go('event'); },
   openAdmin() { S.admin.date = S.admin.date || mskToday(); S.admin.tab = 'day'; S.admin.day = null; S.admin.events = null; S.admin.list = null; go('admin'); },
   evFilter(d) { S.evFilter = d.v; render(); },
   pickDay(d) { S.book.date = d.date; S.book.hours = []; render(); },
   hour(d) { tapHour(+d.h); render(); },
-  people(d) { S.book.people = Math.min(S.data.settings.hall_capacity || 40, Math.max(1, S.book.people + +d.v)); render(); },
+  people(d) { if(S.moving)return toast("Размер группы сохраняется"); S.book.people = Math.min(S.data.settings.hall_capacity || 40, Math.max(1, S.book.people + +d.v)); render(); },
   weeks(d) { S.book.weeks = Math.min(12, Math.max(2, S.book.weeks + +d.v)); render(); },
   tq(d) {
     const e = S.data.events.find(x => x.id === S.eventId);
@@ -986,7 +988,7 @@ const A = {
   },
 
   // ----- админка -----
-  aTab(d) { S.admin.tab = d.v; if (d.v === 'prices') initEdit(); render(); },
+  async aTab(d) { S.admin.tab = d.v; if(d.v==='report'){S.report=null;render();return loadReport()} if (d.v === 'prices') initEdit(); render(); },
   aDay(d) { S.admin.date = d.date; S.admin.day = null; render(); },
   async aBlock(d) { await api('admin_block', { date: S.admin.date, start: +d.h, end: +d.h + 1, reason: 'Закрыто' }); await refreshAdmin(); },
   async aUnblock(d) { await api('admin_unblock', { date: S.admin.date, start: +d.h, end: +d.h + 1 }); await refreshAdmin(); },
@@ -1152,11 +1154,137 @@ document.addEventListener('change', async e => {
   }
 });
 
+const visits=()=>S.data.me.past||[];
+const eligible=()=>visits().filter(b=>!S.data.me.mine.some(r=>r.booking_id===b.id));
+const when=b=>fmtDay(b.date)+' '+hh(b.start_hour)+'–'+hh(b.end_hour);
+const button=(a,l,id='',cls='btn2')=>`<button class="${cls}" data-a="${a}" data-id="${esc(id)}">${esc(l)}</button>`;
+const future=b=>b.date>mskToday()||b.date===mskToday()&&b.end_hour>mskHour();
+const canMove=b=>Date.parse(b.date+'T00:00:00+03:00')+b.start_hour*3600000-Date.now()>=S.data.settings.cancel_hours*3600000;
+function reviewForm(){
+ const list=eligible(), pending=S.data.me.mine?.filter(x=>x.status==='pending').length;
+ const notice=pending?`<div class="tag">На проверке: ${pending}</div>`:'';
+ if(!list.length)return notice+`<div class="card">${visits().length?'Вы уже оценили доступные визиты. Спасибо!':'После окончания аренды здесь появится форма отзыва.'}<span class="muted">Один отзыв на каждый визит. После проверки его увидят другие гости.</span></div>`;
+ if(!list.some(b=>b.id===S.visit))S.visit=list[0].id;
+ return notice+`<div class="card"><div class="sec">Оставить отзыв</div>
+ <label>Ваш визит<select data-bind="visit">${list.map(b=>`<option value="${b.id}" ${S.visit===b.id?'selected':''}>${when(b)}</option>`).join('')}</select></label>
+ <b>Как вам зал?</b><div class="between">${[1,2,3,4,5].map(i=>`<button aria-label="Оценка ${i}" aria-pressed="${i===S.stars}" class="star" data-a="rate" data-id="${i}" style="color:${i<=S.stars?'var(--pink)':'var(--muted)'}">${i<=S.stars?'★':'☆'}</button>`).join('')}</div>
+ <textarea data-bind="opinion" placeholder="Что понравилось? Что улучшить?" maxlength="700">${esc(S.opinion||'')}</textarea>
+ <span class="small">Текст по желанию. После проверки опубликуем оценку и ваше имя из Telegram.</span>
+ ${button('sendReview','Отправить отзыв','','btn')}</div>`;
+}
+function extras(){
+ const me=S.data.me;
+ return (me.waiting||[]).map(w=>`<div class="card"><b>Лист ожидания</b>${fmtDay(w.day)}, ${hh(w.hr)}${button('waitOff','Снять ожидание',w.id)}</div>`).join('')+
+ (visits().length?`<details class="card"><summary>Прошлые визиты (${visits().length})</summary>${visits().map(b=>`<div class="col" style="padding-top:16px"><b>${when(b)}</b><div class="row">${button('repeatVisit','Повторить',b.id)}${eligible().some(v=>v.id===b.id)?button('visitReview','Оставить отзыв',b.id,'btn2 pink'):''}</div></div>`).join('')}</details>`:'')+
+ (me.client?button('marketing',me.client.malo_marketing?'Отключить приглашения':'Получать приглашения после перерыва'):'');
+}
+function calendar(b,title='Аренда зала MALO'){
+ const stamp=h=>new Date(Date.parse(b.date+'T00:00:00+03:00')+h*3600000).toISOString().replace(/[-:]/g,'').split('.')[0]+'Z';
+ const url='https://calendar.google.com/calendar/render?'+new URLSearchParams({action:'TEMPLATE',text:title,dates:stamp(b.start_hour)+'/'+stamp(b.end_hour),location:'Архангельск, пр. Ломоносова, 32'});
+ return `<a href="${esc(url)}" target="_blank" rel="noopener" class="muted">Добавить в Google Календарь</a>`;
+}
+Object.assign(A,{
+ rate(d){S.stars=+d.id;render()},
+ visitReview(d){S.visit=d.id;go('reviews')},
+ async sendReview(){
+  if(!S.stars)return toast('Выберите от 1 до 5 звёзд');
+  if(S.sending)return;S.sending=true;
+  try{await api('review',{rating:S.stars,id:S.visit,text:S.opinion});S.stars=0;S.opinion='';await load();toast('Спасибо! Отзыв на проверке')}finally{S.sending=false}
+ },
+ async marketing(){const enabled=!S.data.me.client.malo_marketing;if(enabled&&!await ask('Присылать приглашение в Telegram после 30 дней без визитов?'))return;await api('marketing',{enabled});await load()},
+ async wait(d){if(!await ask('Сообщить в Telegram, если освободится '+fmtDay(S.book.date)+' в '+hh(+d.h)+'? Это не бронь.'))return;await api('waiting',{date:S.book.date,hour:+d.h});await load();toast('Вы в листе ожидания')},
+ async waitOff(d){await api('waiting',{id:d.id});await load()},
+ repeatVisit(d){
+  const b=visits().find(x=>x.id===d.id);S.moving=null;
+  S.form.purpose=b.purpose||'';S.form.method=b.payment_method==='cash'?'cash':'transfer';
+  S.book={people:b.people,repeat:false,weeks:4,hours:[],date:mskToday()};
+  const hours=Array.from({length:b.end_hour-b.start_hour},(_,i)=>b.start_hour+i);
+  for(let i=1;i<=90;i++){const day=addDays(mskToday(),i),info=dayInfo(day);if(!info.closed&&hours.every(h=>h>=info.open&&h<info.close&&!occKind(day,h))){S.book.date=day;S.book.hours=hours;break}}
+  go('book');toast(S.book.hours.length?'Ближайшее свободное время. Проверьте дату':'Выберите другое время');
+ },
+ moveStart(d){S.moving=S.data.me.bookings.find(x=>x.id===d.id);S.book={people:S.moving.people,date:S.moving.date,hours:[],weeks:1,repeat:false};go('book')},
+ async moveConfirm(){
+  const m=S.moving,hour=Math.min(...S.book.hours);
+  if(S.book.hours.length!==m.end_hour-m.start_hour||calc().total!==m.total-m.discount)return toast('Сохраните длительность и стоимость');
+  if(!await ask('Перенести на '+fmtDay(S.book.date)+' в '+hh(hour)+'? Оплата сохранится.'))return;
+  await api('move',{id:m.id,date:S.book.date,hour});S.moving=null;S.book.hours=[];await load();go('home');toast('Бронь перенесена')
+ }
+});
+
+const collected=b=>b.payment_status==='paid'?b.amount:b.payment_status==='prepaid'?b.prepay:0;
+const sum=(rows,f)=>rows.reduce((s,b)=>s+f(b),0);
+const outstanding=b=>b.status==='active'&&b.payment_status!=='refunded'?Math.max(0,b.amount-collected(b)):0;
+function records(){
+ const r=S.report;
+ return [...r.bookings.map(b=>({...b,amount:b.total-b.discount,kind:'booking',title:'Аренда'})),...r.tickets.filter(t=>t.events).map(t=>({...t,...t.events,kind:'ticket'}))].map(x=>({...x,c:r.clients.find(c=>c.id===x.client_id)||{}})).sort((a,b)=>a.date.localeCompare(b.date)||a.start_hour-b.start_hour)
+}
+function payCard(b){
+ const active=b.status==='active';
+ return `<div class="card"><b>${when(b)}</b><span>${esc(b.title)} • ${esc(b.c.name)} • ${rub(b.amount)}</span><span class="muted">${active?payLabel(b):'Отменено'} • ${METHOD[b.payment_method]}</span>
+ ${active&&b.receipt_at&&b.payment_status==='pending'?button('reportCheck','Посмотреть чек',b.id):''}
+ ${outstanding(b)?`<div class="row">${b.kind==='booking'&&b.payment_status==='pending'?button('paidReport','Предоплата',b.id):''}${button('fullReport','Оплачено',b.id)}</div>`:''}</div>`
+}
+function report(){
+ const r=S.report;
+ if(!r)return button('reportLoad','Загрузить данные');
+ const all=records(), now=mskToday(), dt=S.periodDate||now, p=S.period||'month';
+ const from=p==='week'?addDays(dt,-((D(dt).getUTCDay()+6)%7)):p==='month'?dt.slice(0,7)+'-01':dt;
+ const end=p==='week'?addDays(from,6):p==='month'?addDays(addDays(from,32).slice(0,7)+'-01',-1):from;
+ const rows=all.filter(b=>b.date>=from&&b.date<=end),active=rows.filter(b=>b.status==='active');
+ const view=S.reportView||'money', pending=all.filter(b=>outstanding(b)&&!future(b));
+ const link=(v,l)=>button('reportView',l,v,'chip '+(view===v?'on':''));
+ let out=`<div class="row wrap">${link('money','Финансы')}${link('pay','Сверка ('+pending.length+')')}${link('people','Клиенты')}${link('reviews','Отзывы ('+r.reviews.length+')')}${link('campaign','Возврат клиентов')}${link('audit','Журнал')}${button('reportLoad','Обновить')}</div>`;
+ if(view==='pay')return out+'<b>Завершённые визиты с неподтверждённым остатком</b><span class="small">Сверьте с кассой или банком перед подтверждением.</span>'+(pending.map(payCard).join('')||'Всё сверено');
+ if(view==='people'){
+  const c=r.clients.find(x=>x.id===S.person);
+  const items=c?all.filter(x=>x.client_id===c.id):[];
+  return out+`<select data-bind="person" data-rerender="1"><option value="">Выберите клиента</option>${r.clients.map(x=>`<option value="${x.id}" ${x===c?'selected':''}>${esc(x.name)} ${esc(x.phone)}</option>`).join('')}</select>`+(c?`<div class="card"><b>${esc(c.name)} ${esc(c.phone)}</b>${esc(c.username||'')}<span>По активным записям оплачено ${rub(sum(items.filter(x=>x.status==='active'),collected))}</span>Отменено записей: ${items.filter(x=>x.status==='cancelled').length}</div>`+items.reverse().map(payCard).join(''):'')
+ }
+ if(view==='reviews')return out+(r.reviews.map(x=>`<div class="card"><b>${esc(x.author_name)} • ${x.rating}/5</b>${esc(x.text)}<div class="row">${button('approve','Опубликовать',x.id)}${button('hideReview','Скрыть',x.id)}</div></div>`).join('')||'Нет отзывов на проверке');
+ if(view==='campaign')return out+`<div class="card"><b>${r.campaign.enabled?'Включено':'Выключено'}</b>Одно приглашение после 30 дней без записей. Только с согласия клиента, при отсутствии будущих броней и билетов.<textarea maxlength="700" data-bind="report.campaign.body">${esc(r.campaign.body)}</textarea>${button('campaign',r.campaign.enabled?'Отключить':'Сохранить и включить')}</div>`;
+ if(view==='audit')return out+'<b>Ошибки доставки</b>'+(r.queue.map(x=>`<span>${esc(x.kind)} • ${esc(x.problem)} • попыток ${x.attempts}/5</span>`).join('')||'Нет ошибок')+'<b>Последние действия</b>'+r.log.map(x=>`<div class="card">${esc(r.admins.find(y=>y.telegram_id===x.actor)?.name||x.actor)} • ${new Date(x.created_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}<b>${esc(x.action)}</b><span class="small">${esc(x.target)}</span></div>`).join('');
+ S.exportRows=rows;
+ const rentals=active.filter(b=>b.kind==='booking');
+ const hours=Array.from({length:24},(_,h)=>[h,...[1,2,3,4,5,6,0].map(d=>rentals.filter(b=>D(b.date).getUTCDay()===d&&b.start_hour<=h&&b.end_hour>h).length)]).filter(([h,...n])=>n.some(Boolean)||h>=S.data.settings.open_hour&&h<S.data.settings.close_hour);
+ const peak=Math.max(1,...hours.flatMap(a=>a.slice(1)));
+ return out+`<div class="card"><div class="between">${['День','Неделя','Месяц'].map((l,i)=>button('period',l,['day','week','month'][i],p===['day','week','month'][i]?'btn2 pink':'btn2')).join('')}</div>
+ <input type="date" data-bind="periodDate" data-rerender="1" value="${esc(dt)}"><b>${fmtDay(from)} — ${fmtDay(end)}</b>
+ <span class="small">По дате услуги, включая билеты. Отмены исключены. Это не движение по кассе.</span>
+ <div class="between">Подтверждено <b>${rub(sum(active,collected))}</b></div><div class="between">Ожидается <b>${rub(sum(active,outstanding))}</b></div>
+ ${button('exportReport','Скачать Excel с отменами','','btn')}</div>
+ <div class="card"><b>Загрузка зала</b><span class="small">Число аренд по часам. Чем ярче, тем чаще бронируют.</span><div class="heat"><span></span>${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>'<b>'+d+'</b>').join('')}${hours.map(([h,...n])=>`<span>${hh(h)}</span>`+n.map(x=>`<span style="background:rgba(255,46,147,${0.04+x/peak*.65})">${x||'–'}</span>`).join('')).join('')}</div></div>`
+}
+async function loadReport(){
+ S.report=await api('admin_report');render()
+}
+async function settle(id,status){
+ const b=records().find(x=>x.id===id);
+ if(!await ask('Подтвердить '+(status==='paid'?'полную оплату ':'предоплату ')+rub(status==='paid'?b.amount:b.prepay)+' за '+when(b)+'?'))return;
+ await api('admin_set_payment',{kind:b.kind,id,status});await loadReport();await refreshAdmin()
+}
+Object.assign(A,{
+ reportLoad:loadReport,reportView(d){S.reportView=d.id;render()},period(d){S.period=d.id;render()},
+ async reportCheck(d){const x=await api('admin_receipt_url',{id:d.id});tg?.openLink?tg.openLink(x.url):window.open(x.url)},
+ fullReport:d=>settle(d.id,'paid'),paidReport:d=>settle(d.id,'prepaid'),
+ async approve(d){await api('admin_review',{publish:true,id:d.id});await loadReport()},
+ async hideReview(d){await api('admin_review',{publish:false,id:d.id});await loadReport()},
+ async campaign(){const c=S.report.campaign;if(!c.enabled&&!await ask('Включить автоматические сообщения подписавшимся клиентам?'))return;await api('admin_campaign',{body:c.body,enabled:!c.enabled});await loadReport()},
+ async exportReport(){
+  if(!window.writeExcel)await import('./excel.min.js');
+  const data=[['Дата','С','До','Услуга','Клиент','Телефон','Статус','Оплата','Стоимость, ₽','Подтверждено, ₽','Остаток, ₽','ID'],...S.exportRows.map(b=>[b.date,hh(b.start_hour),hh(b.end_hour),b.title,b.c.name,b.c.phone,b.status==='active'?'Активна':'Отмена',PAY[b.payment_status],b.amount,b.status==='active'?collected(b):null,outstanding(b),b.id])];
+  const blob=await window.writeExcel(data.map((row,i)=>row.map(value=>({value:value??'',type:typeof value==='number'?Number:String,...(!i?{fontWeight:'bold'}:{})}))),{columns:data[0].map((_,i)=>({width:i===11?42:22})),stickyRowsCount:1});
+  const file='MALO-'+(S.periodDate||mskToday())+'.xlsx';
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ }
+});
+
 if (tg && tg.BackButton) tg.BackButton.onClick(() => A.back());
 
 // Открытие сразу на ивенте по ссылке из рассылки (?event=...)
 const startEvent = new URLSearchParams(location.search).get('event');
 load().then(() => {
+  const args=new URLSearchParams(location.search);
+  if(S.data&&args.get('tab')==='reviews'){S.visit=args.get('visit');go('reviews');return;}
   if (startEvent && S.data && S.data.events.some(e => e.id === startEvent)) {
     S.eventId = startEvent; S.ticket = { qty: 1, method: 'transfer' }; go('event');
   }

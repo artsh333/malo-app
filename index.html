@@ -312,7 +312,7 @@ function tapHour(h) {
   else S.book.hours = [h];
 }
 function cancelNote(b) {
-  const hours=S.data.settings.cancel_hours;
+  const hours=b.terms_hours??S.data.settings.cancel_hours;
   const cutoff=Date.parse(b.date+'T00:00:00+03:00')+(b.start_hour-hours)*3600000;
   const stamp=new Date(cutoff).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
   return (Date.now()>=cutoff?'Срок возврата истёк. ':'С '+stamp+' МСК ')+ 'предоплата не возвращается ('+hours+' ч или меньше до начала).';
@@ -451,7 +451,7 @@ function vBook() {
     slots += '</div>';
   }
   const t = tierFor(b.people), c = calc(), n = b.hours.length;
-  return `${header(S.moving?'Перенос':'Бронь зала')}${S.moving?'<div class="card">Было: '+when(S.moving)+'<span class="muted">Выберите столько же часов по той же цене. Перенос подтверждает администратор. До обоих визитов должно оставаться больше '+d.settings.cancel_hours+' ч.</span></div>':''}
+  return `${header(S.moving?'Перенос':'Бронь зала')}${S.moving?'<div class="card">Было: '+when(S.moving)+'<span class="muted">Выберите столько же часов по той же цене. Перенос подтверждает администратор. До обоих визитов должно оставаться больше '+(S.moving.terms_hours??d.settings.cancel_hours)+' ч.</span></div>':''}
   <div class="col"><div class="between"><div class="sec">Дата</div><button class="btn2 sm row" style="gap:6px" data-a="openCal" data-t="book">${ICON.cal} Календарь</button></div>
     ${dayStrip(b.date, 90, 'pickDay')}<div class="muted">${fmtDay(b.date)}</div></div>
   <div class="col">
@@ -495,8 +495,16 @@ function vCheckout() {
   <div class="col"><div class="sec">Способ предоплаты</div>${methodOptions('form.method', f.method)}</div>
   ${f.method === 'transfer' && s.transfer_details ? `<div class="card"><span class="small">Реквизиты</span><b>${esc(s.transfer_details)}</b>
     <span class="small">После перевода прикрепите чек в течение ${s.payment_wait_hours || 2} ч — иначе бронь отменится автоматически.</span></div>` : ''}
-  <div class="small">${cancelNote({date:b.date,start_hour:Math.min(...b.hours)})} Перенос требует согласования с администратором. Напомним о брони за ${s.reminder_hours} ч.</div>
-  <button class="btn" data-a="submitBooking" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Бронируем…' : 'Забронировать · предоплата ' + rub(c.prepay)}</button>`;
+  <div class="small">Напомним о брони за ${s.reminder_hours} ч.</div>
+  <div class="card" style="gap:12px">
+    <b>Отмена и перенос</b>
+    <div class="muted" id="termsSummary">${b.repeat?'Для каждой даты срок считается отдельно. Для первой брони: ':''}${cancelNote({date:b.date,start_hour:Math.min(...b.hours)})} Перенос возможен только с согласия администратора.</div>
+    <label class="opt" style="cursor:pointer;font-size:14px;line-height:1.45">
+      <input type="checkbox" required autocomplete="off" aria-describedby="termsSummary" data-bind="acceptedTerms" ${S.acceptedTerms?'checked':''} ${S.busy?'disabled':''}>
+      <span>Я ознакомился с условиями отмены и переноса ${b.repeat?'всех броней в серии':'брони'} и принимаю их</span>
+    </label>
+  </div>
+  <button class="btn" data-a="submitBooking" ${S.busy||!S.acceptedTerms ? 'disabled' : ''}>${S.busy ? 'Бронируем…' : 'Забронировать · предоплата ' + rub(c.prepay)}</button>`;
 }
 
 function vDone() {
@@ -944,9 +952,10 @@ const A = {
     const e = S.data.events.find(x => x.id === S.eventId);
     S.ticket.qty = Math.min(e ? e.seats_left : 1, Math.max(1, S.ticket.qty + +d.v)); render();
   },
-  toCheckout() { if (S.book.hours.length) go('checkout'); },
+  toCheckout() { S.acceptedTerms=false; if (S.book.hours.length) go('checkout'); },
 
   async submitBooking() {
+    if(S.acceptedTerms!==true)return toast('Примите условия отмены и переноса');
     const f = S.form;
     if (!f.name.trim()) return toast('Укажите имя');
     if (!phoneOk(f.phone)) return toast('Введите телефон полностью: +7 900 000 00 00');
@@ -956,6 +965,7 @@ const A = {
       try { tg && tg.requestWriteAccess && tg.requestWriteAccess(() => {}); } catch (e) {}
       const hs = S.book.hours;
       S.last = await api('create_booking', {
+        acceptedTerms:true, termsVersion:'v1', cancelHours:S.data.settings.cancel_hours,
         name: f.name.trim(), phone: f.phone.trim(), purpose: f.purpose.trim(), method: f.method,
         date: S.book.date, start: Math.min(...hs), end: Math.max(...hs) + 1, people: S.book.people,
         weeks: S.book.repeat ? S.book.weeks : 1
@@ -1136,6 +1146,7 @@ function onBind(e) {
   if (el.type === 'radio' && !el.checked) return;
   if (el.dataset.phone) { v = fmtPhone(el.value); el.value = v; }
   setPath(el.dataset.bind, v);
+  if(el.dataset.bind==='acceptedTerms')document.querySelector('[data-a="submitBooking"]').disabled=S.busy||!v;
   if (el.dataset.rerender) render();
 }
 document.addEventListener('input', onBind);
@@ -1167,7 +1178,7 @@ const eligible=()=>visits().filter(b=>!S.data.me.mine.some(r=>r.booking_id===b.i
 const when=b=>fmtDay(b.date)+' '+hh(b.start_hour)+'–'+hh(b.end_hour);
 const button=(a,l,id='',cls='btn2')=>`<button class="${cls}" data-a="${a}" data-id="${esc(id)}">${esc(l)}</button>`;
 const future=b=>b.date>mskToday()||b.date===mskToday()&&b.end_hour>mskHour();
-const canMove=b=>Date.parse(b.date+'T00:00:00+03:00')+b.start_hour*3600000-Date.now()>S.data.settings.cancel_hours*3600000;
+const canMove=b=>Date.parse(b.date+'T00:00:00+03:00')+b.start_hour*3600000-Date.now()>(b.terms_hours??S.data.settings.cancel_hours)*3600000;
 function reviewForm(){
  const list=eligible(), pending=S.data.me.mine?.filter(x=>x.status==='pending').length;
  const notice=pending?`<div class="tag">На проверке: ${pending}</div>`:'';
@@ -1212,7 +1223,7 @@ Object.assign(A,{
  async moveConfirm(){
   const m=S.moving,hour=Math.min(...S.book.hours);
   if(S.book.hours.length!==m.end_hour-m.start_hour||calc().total!==m.total-m.discount)return toast('Сохраните длительность и стоимость');
-  if(!canMove({date:S.book.date,start_hour:hour})||!canMove(m))return toast('Выберите время с учётом срока переноса');
+  if(!canMove({date:S.book.date,start_hour:hour,terms_hours:m.terms_hours})||!canMove(m))return toast('Выберите время с учётом срока переноса');
   if(!await ask('Запросить перенос с '+when(m)+' на '+fmtDay(S.book.date)+' в '+hh(hour)+'? До решения администратора сохраняется исходная бронь.'))return;
   await api('move',{id:m.id,date:S.book.date,hour});S.moving=null;S.book.hours=[];await load();go('home');toast('Заявка отправлена. Ждём решения администратора')
  }
@@ -1228,6 +1239,7 @@ function records(){
 function payCard(b){
  const active=b.status==='active';
  return `<div class="card"><b>${when(b)}</b><span>${esc(b.title)} • ${esc(b.c.name)} • ${rub(b.amount)}</span><span class="muted">${active?payLabel(b):'Отменено'} • ${METHOD[b.payment_method]}</span>
+ ${b.terms_accepted_at?`<span class="small">Условия ${esc(b.terms_version)} (${b.terms_hours} ч) приняты ${new Date(b.terms_accepted_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} МСК</span>`:''}
  ${active&&b.receipt_at&&b.payment_status==='pending'?button('reportCheck','Посмотреть чек',b.id):''}
  ${outstanding(b)?`<div class="row">${b.kind==='booking'&&b.payment_status==='pending'?button('paidReport','Предоплата',b.id):''}${button('fullReport','Оплачено',b.id)}</div>`:''}</div>`
 }
